@@ -78,6 +78,7 @@ services:
       homeassistant_backend:
       swag_proxy:
       mqtt_connection:
+      govee2mqtt_host:
     labels:
       autoheal: "true"
     healthcheck:
@@ -232,7 +233,7 @@ services:
 
 networks:
   homeassistant_backend:
-    driver: bridge
+    driver: host
   swag_proxy:
     driver: bridge
   homeassistant_zigbee2mqtt:
