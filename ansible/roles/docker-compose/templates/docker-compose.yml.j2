@@ -4,6 +4,7 @@ services:
     image: willfarrell/autoheal:latest
     container_name: autoheal
     restart: always
+    network_mode: none
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
@@ -22,19 +23,22 @@ services:
       - "SEQ_API_CANONICALURI=https://{{ seq_subdomain }}.{{ swag_domain }}"
       - "SEQ_FIRSTRUN_NOAUTHENTICATION=true"
     ports:
-      - 8345:80
+      # Bind to 127.0.0.1 if accessed only via SWAG; drop 127.0.0.1 if you hit :8345 over LAN
+      - "127.0.0.1:8345:80"
     volumes:
       - "{{ seq_mount_path }}:/data:rw"
       - "{{ seq_backup_disk_path }}:/data/backups:rw"
     networks:
       swag_proxy:
+        aliases:
+          - "{{ seq_hostname }}"
       seq_ingestion:
         aliases:
           - "{{ seq_hostname }}"
     labels:
       autoheal: "true"
     healthcheck:
-      test: ["CMD-SHELL", "curl 0.0.0.0:5341 || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5341 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -47,41 +51,40 @@ services:
     depends_on:
       - seq
     ports:
-      - "{{ seq_gelf_input_port }}:12201/udp"
+      # Bind to 127.0.0.1 if seq_gelf_input_address uses localhost/127.0.0.1
+      - "127.0.0.1:{{ seq_gelf_input_port }}:12201/udp"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
       PGID: "{{ service_gid }}"
       SEQ_ADDRESS: "http://{{ seq_hostname }}:5341"
-      # GELF_ADDRESS: "127.0.0.1:12201/udp"
     networks:
-      seq_ingestion:
+      - seq_ingestion
 
   homeassistant:
     image: homeassistant/home-assistant:latest
     container_name: homeassistant
     restart: unless-stopped
+    network_mode: host
     depends_on:
       - seq-gelf-input
+      - mqtt
+    extra_hosts:
+      - "{{ mqtt_hostname }}:127.0.0.1"
+      - "mqtt:127.0.0.1"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
       PGID: "{{ service_gid }}"
       DISABLE_JEMALLOC: "true"
-    ports:
-      - 8123:8123
     volumes:
       - "{{ homeassistant_backup_disk_path }}:/config/backups:rw"
       - "{{ homeassistant_mount_path }}:/config:rw"
       - /run/dbus:/run/dbus:ro
-    networks:
-      homeassistant_backend:
-      swag_proxy:
-      mqtt_connection:
     labels:
       autoheal: "true"
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://0.0.0.0:8123/manifest.json || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/manifest.json || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -102,7 +105,10 @@ services:
       PUID: "{{ service_uid }}"
       PGID: "{{ service_gid }}"
     ports:
-      - 9001:9001
+      # Required so host-mode containers (homeassistant, govee2mqtt) can reach MQTT via 127.0.0.1
+      - "127.0.0.1:{{ mqtt_port }}:{{ mqtt_port }}"
+      # Keep 9001:9001 if external LAN WebSocket clients connect; otherwise prefix with 127.0.0.1:
+      - "9001:9001"
     volumes:
       - "{{ mqtt_mount_path }}:/mosquitto:rw"
     networks:
@@ -112,7 +118,7 @@ services:
     labels:
       autoheal: "true"
     healthcheck:
-      test: ["CMD-SHELL", "netstat -tnlp | grep -q {{ mqtt_port }}; echo $?"]
+      test: ["CMD-SHELL", "netstat -tnlp | grep -q {{ mqtt_port }}"]
     logging:
       driver: gelf
       options:
@@ -140,20 +146,20 @@ services:
       ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080"
       ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
     ports:
-      - 8234:8080
+      # Bind to 127.0.0.1 if accessed only via SWAG
+      - "127.0.0.1:8234:8080"
     volumes:
       - "{{ zigbee2mqtt_mount_path }}:/app/data:rw"
       - "/run/udev:/run/udev:ro"
     devices:
       - "{{ zigbee2mqtt_serial_port }}:{{ zigbee2mqtt_serial_port }}"
     networks:
-      homeassistant_zigbee2mqtt:
-      mqtt_connection:
-      swag_proxy:
+      - mqtt_connection
+      - swag_proxy
     labels:
       autoheal: "true"
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/ || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/ || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -167,9 +173,13 @@ services:
     image: ghcr.io/wez/govee2mqtt:latest
     container_name: govee2mqtt
     restart: unless-stopped
+    network_mode: host
     depends_on:
       - mqtt
       - seq-gelf-input
+    extra_hosts:
+      - "{{ mqtt_hostname }}:127.0.0.1"
+      - "mqtt:127.0.0.1"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
@@ -181,10 +191,6 @@ services:
       COLORBT_SHOW_HIDDEN: "1"
     volumes:
       - "{{ govee2mqtt_mount_path }}:/data:rw"
-    networks:
-      govee2mqtt_host:
-      homeassistant_govee2mqtt:
-      mqtt_connection:
     logging:
       driver: gelf
       options:
@@ -201,6 +207,8 @@ services:
       - zigbee2mqtt
     cap_add:
       - NET_ADMIN
+    extra_hosts:
+      - "homeassistant:host-gateway"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
@@ -218,36 +226,21 @@ services:
     labels:
       autoheal: "true"
     healthcheck:
-      test: ['CMD-SHELL', 'netstat -tnlp | grep -q {{ swag_https_port }}; echo $?']
+      test: ["CMD-SHELL", "netstat -tnlp | grep -q {{ swag_https_port }}"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
     networks:
-      swag_proxy:
+      - swag_proxy
     logging:
       driver: gelf
       options:
         gelf-address: "{{ seq_gelf_input_address }}"
 
 networks:
-  homeassistant_backend:
-    driver: bridge
   swag_proxy:
     driver: bridge
-  homeassistant_zigbee2mqtt:
-    driver: bridge
-  homeassistant_govee2mqtt:
-    driver: bridge
-  govee2mqtt_host:
-    driver: macvlan
-    driver_opts:
-      parent: {{ docker_network_interface }}
-    ipam:
-      config:
-        - subnet: {{ local_lan_cidr }}
-          gateway: {{ local_lan_default_gateway }}
-          ip_range: {{ govee2mqtt_ip_range_cidr }}
   mqtt_connection:
     driver: bridge
   seq_ingestion:
