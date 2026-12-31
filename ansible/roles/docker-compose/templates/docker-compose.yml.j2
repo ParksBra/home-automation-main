@@ -70,8 +70,8 @@ services:
       - seq-gelf-input
       - mqtt
     extra_hosts:
-      - "{{ mqtt_hostname }}:127.0.0.1"
-      - "mqtt:127.0.0.1"
+      "{{ mqtt_hostname }}:127.0.0.1"
+      # - "mqtt:127.0.0.1"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
@@ -179,7 +179,7 @@ services:
       - seq-gelf-input
     extra_hosts:
       - "{{ mqtt_hostname }}:127.0.0.1"
-      - "mqtt:127.0.0.1"
+      # - "mqtt:127.0.0.1"
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
