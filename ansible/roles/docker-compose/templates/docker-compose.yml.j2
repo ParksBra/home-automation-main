@@ -174,6 +174,7 @@ services:
     container_name: govee2mqtt
     restart: unless-stopped
     network_mode: host
+    user: "{{ service_uid }}:{{ service_gid }}"
     depends_on:
       - mqtt
       - seq-gelf-input
@@ -181,8 +182,6 @@ services:
       mqtt: 127.0.0.1
     environment:
       TZ: "{{ timezone }}"
-      # PUID: "{{ service_uid }}"
-      # PGID: "{{ service_gid }}"
       GOVEE_TEMPERATURE_SCALE: "{{ govee2mqtt_temperature_scale }}"
       RUST_LOG_STYLE: "always"
       GOVEE_MQTT_HOST: "{{ mqtt_hostname }}"
