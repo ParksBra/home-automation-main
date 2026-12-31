@@ -70,7 +70,7 @@ services:
       - seq-gelf-input
       - mqtt
     extra_hosts:
-      "{{ mqtt_hostname }}:127.0.0.1"
+      mqtt: 127.0.0.1
       # - "mqtt:127.0.0.1"
     environment:
       TZ: "{{ timezone }}"
@@ -178,8 +178,7 @@ services:
       - mqtt
       - seq-gelf-input
     extra_hosts:
-      - "{{ mqtt_hostname }}:127.0.0.1"
-      # - "mqtt:127.0.0.1"
+      mqtt: 127.0.0.1
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
@@ -208,7 +207,7 @@ services:
     cap_add:
       - NET_ADMIN
     extra_hosts:
-      - "homeassistant:host-gateway"
+      homeassistant: host-gateway
     environment:
       TZ: "{{ timezone }}"
       PUID: "{{ service_uid }}"
